@@ -1,0 +1,12 @@
+node_modules/
+.env
+.env.*
+!.env.example
+*.log
+
+backups/
+reports/
+
+dist/
+.npm-cache/
+

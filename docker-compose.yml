@@ -1,0 +1,97 @@
+services:
+  database:
+    build:
+      context: ./database
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: ${PGDATABASE:-bi_assistant_demo}
+      POSTGRES_USER: ${PGUSER:-postgres}
+      POSTGRES_PASSWORD: ${PGPASSWORD:?Set PGPASSWORD in .env}
+      BI_APP_DB_PASSWORD: ${BI_APP_DB_PASSWORD:?Set a separate BI_APP_DB_PASSWORD in .env}
+    ports:
+      - "127.0.0.1:${POSTGRES_HOST_PORT:-5433}:5432"
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+      start_period: 20s
+
+  app:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PORT: 3000
+      PGHOST: database
+      PGPORT: 5432
+      PGDATABASE: ${PGDATABASE:-bi_assistant_demo}
+      PGUSER: northstar_reader
+      PGPASSWORD: ${BI_APP_DB_PASSWORD:?Set a separate BI_APP_DB_PASSWORD in .env}
+      PGSSL: "false"
+      PGPOOL_MAX: ${PGPOOL_MAX:-8}
+      BI_SCHEMA: bi_demo
+      BI_CURRENCY: ${BI_CURRENCY:-USD}
+      BI_TIMEZONE: ${BI_TIMEZONE:-UTC}
+      WORKSPACE_NAME: ${WORKSPACE_NAME:-Northstar Analytics}
+      TRUST_PROXY: "true"
+      AUTH_USERNAME: ${AUTH_USERNAME:?Set AUTH_USERNAME in .env}
+      AUTH_PASSWORD_HASH: ${AUTH_PASSWORD_HASH:?Generate AUTH_PASSWORD_HASH using npm run auth:hash}
+      SESSION_SECRET: ${SESSION_SECRET:?Set a 64+ character hex SESSION_SECRET in .env}
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?Set BACKUP_ENCRYPTION_KEY in .env}
+      BACKUP_INTERVAL_HOURS: ${BACKUP_INTERVAL_HOURS:-24}
+      BACKUP_RETENTION_COUNT: ${BACKUP_RETENTION_COUNT:-30}
+      BACKUP_DIR: /app/backups
+      SAVED_REPORTS_DIR: /app/reports
+      OPENAI_API_KEY: ${OPENAI_API_KEY:-}
+      OPENAI_MODEL: ${OPENAI_MODEL:-gpt-6-astra}
+      AI_DATA_PROCESSING_ACK: ${AI_DATA_PROCESSING_ACK:-false}
+    ports:
+      - "${APP_BIND_ADDRESS:-127.0.0.1}:${APP_PORT:-3000}:3000"
+    volumes:
+      - backups_data:/app/backups
+      - reports_data:/app/reports
+    read_only: true
+    tmpfs:
+      - /tmp:rw,noexec,nosuid,size=32m
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    healthcheck:
+      test: ["CMD", "node", "-e", "fetch('http://127.0.0.1:3000/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 30s
+
+  restore:
+    profiles: ["tools"]
+    build: .
+    entrypoint: ["node", "src/restore.js"]
+    depends_on:
+      database:
+        condition: service_healthy
+    environment:
+      NODE_ENV: production
+      PGHOST: database
+      PGPORT: 5432
+      PGDATABASE: ${PGDATABASE:-bi_assistant_demo}
+      PGUSER: ${PGUSER:-postgres}
+      PGPASSWORD: ${PGPASSWORD:?Set PGPASSWORD in .env}
+      PGSSL: "false"
+      BI_SCHEMA: bi_demo
+      BACKUP_ENCRYPTION_KEY: ${BACKUP_ENCRYPTION_KEY:?Set BACKUP_ENCRYPTION_KEY in .env}
+      BACKUP_DIR: /app/backups
+    volumes:
+      - backups_data:/app/backups:ro
+
+volumes:
+  postgres_data:
+  backups_data:
+  reports_data:

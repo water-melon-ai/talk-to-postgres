@@ -1,0 +1,10 @@
+.env
+.env.*
+!.env.example
+node_modules
+dist
+backups
+reports
+.npm-cache
+.git
+*.log
